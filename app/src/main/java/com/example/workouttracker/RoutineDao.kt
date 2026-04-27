@@ -12,4 +12,7 @@ interface RoutineDao {
 
     @Query("SELECT * FROM routines ORDER BY id DESC")
     fun getAllRoutines(): Flow<List<RoutineEntity>>
+
+    @Query("DELETE FROM routines WHERE name = :routineName")
+    suspend fun deleteRoutineByName(routineName: String)
 }

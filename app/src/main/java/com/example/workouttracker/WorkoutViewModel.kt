@@ -26,7 +26,8 @@ data class ActiveWorkoutUiState(
     val startTimeMillis: Long = 0L,
     val endTimeMillis: Long? = null,
     val elapsedTimeMillis: Long = 0L,
-    val isWorkoutActive: Boolean = false
+    val isWorkoutActive: Boolean = false,
+    val isTimerRunning: Boolean = false
 )
 
 class WorkoutViewModel(
@@ -71,24 +72,50 @@ class WorkoutViewModel(
         }
     }
     fun startWorkout(routineName: String) {
-        val currentState = _uiState.value
-
-        if (currentState.isWorkoutActive && currentState.routineName == routineName) {
-            return
-        }
-
         val now = System.currentTimeMillis()
+        pauseOffset = 0L
+        timerStartedAt = 0L
+
 
         _uiState.value = ActiveWorkoutUiState(
             routineName = routineName,
             exercises = getExercisesForRoutine(routineName),
             startTimeMillis = now,
             elapsedTimeMillis = 0L,
-            isWorkoutActive = true
-        )
+            isWorkoutActive = true,
+            isTimerRunning = false,
 
-        startTimer()
+        )
     }
+    private var pauseOffset: Long = 0L
+    private var timerStartedAt: Long = 0L
+    fun startTimer() {
+        timerStartedAt = System.currentTimeMillis()
+
+        _uiState.update { it.copy(isTimerRunning = true) }
+
+        timerJob?.cancel()
+        timerJob = viewModelScope.launch {
+            while (_uiState.value.isTimerRunning) {
+                val now = System.currentTimeMillis()
+
+                _uiState.update {
+                    it.copy(elapsedTimeMillis = pauseOffset + (now - timerStartedAt))
+                }
+
+                delay(1000)
+            }
+        }
+    }
+
+    fun pauseTimer() {
+        val current = _uiState.value
+        pauseOffset = current.elapsedTimeMillis
+
+        _uiState.update { it.copy(isTimerRunning = false) }
+        timerJob?.cancel()
+    }
+
 
     fun toggleExercise(index: Int, isCompleted: Boolean) {
         _uiState.update { state ->
@@ -117,7 +144,7 @@ class WorkoutViewModel(
             routineName = state.routineName,
             startTime = state.startTimeMillis,
             endTime = now,
-            duration = now - state.startTimeMillis,
+            duration = state.elapsedTimeMillis,
             completedExercises = completed,
             totalExercises = total
         )
@@ -137,21 +164,6 @@ class WorkoutViewModel(
         timerJob?.cancel()
     }
 
-    private fun startTimer() {
-        timerJob?.cancel()
-
-        timerJob = viewModelScope.launch {
-            while (_uiState.value.isWorkoutActive) {
-                val now = System.currentTimeMillis()
-
-                _uiState.update {
-                    it.copy(elapsedTimeMillis = now - it.startTimeMillis)
-                }
-
-                delay(1000)
-            }
-        }
-    }
 
     private fun getExercisesForRoutine(routineName: String): List<ExerciseUiState> {
         val customRoutine = savedRoutinesCache.firstOrNull { it.name == routineName }
@@ -196,5 +208,16 @@ class WorkoutViewModel(
     override fun onCleared() {
         timerJob?.cancel()
         super.onCleared()
+    }
+    fun deleteWorkout(workout: WorkoutEntity) {
+        viewModelScope.launch {
+            workoutDao.deleteWorkout(workout)
+        }
+    }
+
+    fun deleteRoutine(routineName: String) {
+        viewModelScope.launch {
+            routineDao.deleteRoutineByName(routineName)
+        }
     }
 }

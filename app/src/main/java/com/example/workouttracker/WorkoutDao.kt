@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
 import kotlinx.coroutines.flow.Flow
+import androidx.room.Delete
 
 @Dao
 interface WorkoutDao {
@@ -12,4 +13,7 @@ interface WorkoutDao {
 
     @Query("SELECT * FROM workouts ORDER BY startTime DESC")
     fun getAllWorkouts(): Flow<List<WorkoutEntity>>
+
+    @Delete
+    suspend fun deleteWorkout(workout: WorkoutEntity)
 }

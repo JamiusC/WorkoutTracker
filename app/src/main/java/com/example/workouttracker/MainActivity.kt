@@ -46,6 +46,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
+import androidx.compose.material3.AlertDialog
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -59,6 +60,11 @@ class MainActivity : ComponentActivity() {
     }
 
 }
+data class ExerciseFormState(
+    var name: String = "",
+    var sets: String = "3",
+    var reps: String = "10"
+)
 
 @Composable
 fun WorkoutTrackerApp() {
@@ -222,7 +228,32 @@ fun RoutineListScreen(
     onBackClick: () -> Unit
 ) {
     val customRoutines by workoutViewModel.customRoutines.collectAsState(initial = emptyList())
-    val routines = listOf("Push Day", "Pull Day", "Leg Day") + customRoutines.map { it.name }
+    var routineToDelete by remember { mutableStateOf<String?>(null) }
+
+    val defaultRoutines = listOf("Push Day", "Pull Day", "Leg Day")
+
+    if (routineToDelete != null) {
+        AlertDialog(
+            onDismissRequest = { routineToDelete = null },
+            title = { Text("Delete routine?") },
+            text = { Text("This will delete the routine, but not your past workout history.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        workoutViewModel.deleteRoutine(routineToDelete!!)
+                        routineToDelete = null
+                    }
+                ) {
+                    Text("Delete")
+                }
+            },
+            dismissButton = {
+                Button(onClick = { routineToDelete = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 
     Column(
         modifier = Modifier
@@ -232,19 +263,20 @@ fun RoutineListScreen(
         verticalArrangement = Arrangement.Top,
         horizontalAlignment = Alignment.Start
     ) {
+
         Text(
-            text = "Select Routine",
-            style = MaterialTheme.typography.headlineLarge,
-            color = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier.padding(bottom = 24.dp)
+            text = "Default Routines",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(bottom = 8.dp)
         )
 
-        routines.forEach { routine ->
+        defaultRoutines.forEach { routine ->
             Card(
                 elevation = CardDefaults.cardElevation(6.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 16.dp)
+                    .padding(bottom = 12.dp)
                     .clickable { onRoutineClick(routine) },
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(
@@ -260,6 +292,62 @@ fun RoutineListScreen(
             }
         }
 
+        Spacer(modifier = Modifier.height(16.dp))
+
+
+        Text(
+            text = "Your Routines",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(bottom = 8.dp)
+        )
+
+        if (customRoutines.isEmpty()) {
+            Text(
+                text = "No custom routines yet.",
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
+                modifier = Modifier.padding(bottom = 12.dp)
+            )
+        }
+
+        customRoutines.forEach { routine ->
+            Card(
+                elevation = CardDefaults.cardElevation(6.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surface
+                )
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = routine.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { onRoutineClick(routine.name) }
+                    )
+
+                    Button(
+                        onClick = { routineToDelete = routine.name },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error
+                        )
+                    ) {
+                        Text("Delete")
+                    }
+                }
+            }
+        }
+
         Spacer(modifier = Modifier.height(8.dp))
 
         Button(
@@ -267,28 +355,18 @@ fun RoutineListScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(52.dp),
-            shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.primary
-            )
+            shape = RoundedCornerShape(14.dp)
         ) {
             Text("Create Routine")
         }
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        Button(
-            onClick = onBackClick,
-            shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.primary
-            )
-        ) {
+        Button(onClick = onBackClick) {
             Text("Back")
         }
     }
 }
-
 @Composable
 fun WorkoutScreen(
     routineName: String,
@@ -298,9 +376,11 @@ fun WorkoutScreen(
 ) {
     val workoutState by workoutViewModel.uiState.collectAsState()
 
-    LaunchedEffect(routineName) {
+    LaunchedEffect(Unit) {
         workoutViewModel.startWorkout(routineName)
     }
+
+
 
     Column(
         modifier = Modifier
@@ -330,6 +410,21 @@ fun WorkoutScreen(
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.padding(bottom = 8.dp)
         )
+        if (!workoutState.isTimerRunning) {
+            Button(
+                onClick = { workoutViewModel.startTimer() },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Start")
+            }
+        } else {
+            Button(
+                onClick = { workoutViewModel.pauseTimer() },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Pause")
+            }
+        }
 
         Text(
             text = "Started: ${formatClockTime(workoutState.startTimeMillis)}",
@@ -419,17 +514,15 @@ fun CreateRoutineScreen(
 ) {
     var routineName by remember { mutableStateOf("") }
 
-    var exerciseOne by remember { mutableStateOf("") }
-    var exerciseOneSets by remember { mutableStateOf("3") }
-    var exerciseOneReps by remember { mutableStateOf("10") }
-
-    var exerciseTwo by remember { mutableStateOf("") }
-    var exerciseTwoSets by remember { mutableStateOf("3") }
-    var exerciseTwoReps by remember { mutableStateOf("10") }
-
-    var exerciseThree by remember { mutableStateOf("") }
-    var exerciseThreeSets by remember { mutableStateOf("3") }
-    var exerciseThreeReps by remember { mutableStateOf("10") }
+    var exercises by remember {
+        mutableStateOf(
+            listOf(
+                ExerciseFormState(),
+                ExerciseFormState(),
+                ExerciseFormState()
+            )
+        )
+    }
 
     Column(
         modifier = Modifier
@@ -456,58 +549,58 @@ fun CreateRoutineScreen(
                 .padding(bottom = 20.dp)
         )
 
-        ExerciseInputCard(
-            title = "Exercise 1",
-            exerciseName = exerciseOne,
-            sets = exerciseOneSets,
-            reps = exerciseOneReps,
-            onExerciseNameChange = { exerciseOne = it },
-            onSetsChange = { exerciseOneSets = it },
-            onRepsChange = { exerciseOneReps = it }
-        )
+        exercises.forEachIndexed { index, exercise ->
+            ExerciseInputCard(
+                title = "Exercise ${index + 1}",
+                exerciseName = exercise.name,
+                sets = exercise.sets,
+                reps = exercise.reps,
+                onExerciseNameChange = { newName ->
+                    exercises = exercises.toMutableList().also {
+                        it[index] = it[index].copy(name = newName)
+                    }
+                },
+                onSetsChange = { newSets ->
+                    exercises = exercises.toMutableList().also {
+                        it[index] = it[index].copy(sets = newSets)
+                    }
+                },
+                onRepsChange = { newReps ->
+                    exercises = exercises.toMutableList().also {
+                        it[index] = it[index].copy(reps = newReps)
+                    }
+                }
+            )
+        }
 
-        ExerciseInputCard(
-            title = "Exercise 2",
-            exerciseName = exerciseTwo,
-            sets = exerciseTwoSets,
-            reps = exerciseTwoReps,
-            onExerciseNameChange = { exerciseTwo = it },
-            onSetsChange = { exerciseTwoSets = it },
-            onRepsChange = { exerciseTwoReps = it }
-        )
+        if (exercises.size < 6) {
+            Button(
+                onClick = {
+                    exercises = exercises + ExerciseFormState()
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Text("Add Exercise")
+            }
 
-        ExerciseInputCard(
-            title = "Exercise 3",
-            exerciseName = exerciseThree,
-            sets = exerciseThreeSets,
-            reps = exerciseThreeReps,
-            onExerciseNameChange = { exerciseThree = it },
-            onSetsChange = { exerciseThreeSets = it },
-            onRepsChange = { exerciseThreeReps = it }
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(12.dp))
+        }
 
         Button(
             onClick = {
-                val exercises = listOf(
+                val exerciseList = exercises.map {
                     ExerciseUiState(
-                        name = exerciseOne.trim(),
-                        setsAndReps = "${exerciseOneSets.ifBlank { "3" }} x ${exerciseOneReps.ifBlank { "10" }}"
-                    ),
-                    ExerciseUiState(
-                        name = exerciseTwo.trim(),
-                        setsAndReps = "${exerciseTwoSets.ifBlank { "3" }} x ${exerciseTwoReps.ifBlank { "10" }}"
-                    ),
-                    ExerciseUiState(
-                        name = exerciseThree.trim(),
-                        setsAndReps = "${exerciseThreeSets.ifBlank { "3" }} x ${exerciseThreeReps.ifBlank { "10" }}"
+                        name = it.name.trim(),
+                        setsAndReps = "${it.sets.ifBlank { "3" }} x ${it.reps.ifBlank { "10" }}"
                     )
-                )
+                }.filter { it.name.isNotBlank() }
 
                 workoutViewModel.addCustomRoutine(
                     routineName = routineName,
-                    exercises = exercises
+                    exercises = exerciseList
                 )
 
                 onRoutineSaved()
@@ -601,6 +694,30 @@ fun HistoryScreen(
     onBackClick: () -> Unit
 ) {
     val history by workoutViewModel.workoutHistory.collectAsState(initial = emptyList())
+    var workoutToDelete by remember { mutableStateOf<WorkoutEntity?>(null) }
+
+    if (workoutToDelete != null) {
+        AlertDialog(
+            onDismissRequest = { workoutToDelete = null },
+            title = { Text("Delete workout?") },
+            text = { Text("This workout log will be permanently removed from your history.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        workoutViewModel.deleteWorkout(workoutToDelete!!)
+                        workoutToDelete = null
+                    }
+                ) {
+                    Text("Delete")
+                }
+            },
+            dismissButton = {
+                Button(onClick = { workoutToDelete = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 
     Column(
         modifier = Modifier
@@ -636,11 +753,26 @@ fun HistoryScreen(
                     )
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
-                        Text(
-                            text = workout.routineName,
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = workout.routineName,
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+
+                            Button(
+                                onClick = { workoutToDelete = workout },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.error
+                                )
+                            ) {
+                                Text("Delete")
+                            }
+                        }
 
                         Spacer(modifier = Modifier.height(6.dp))
 
@@ -665,13 +797,7 @@ fun HistoryScreen(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        Button(
-            onClick = onBackClick,
-            shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.primary
-            )
-        ) {
+        Button(onClick = onBackClick) {
             Text("Back")
         }
     }
