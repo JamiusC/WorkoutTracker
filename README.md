@@ -88,27 +88,9 @@ The app follows a **modern Android architecture**:
 
 ---
 
-## Project Requirements Met
-
-* ✅ Multiple screens (Home, Routines, Workout, History, Stats)
-* ✅ Users can input custom workouts and exercises
-* ✅ Tracks workout start and end times
-* ✅ Users can check off exercises during workouts
-* ✅ Workout logs saved using Room
-* ✅ Displays past workouts and statistics
-* ✅ Uses ViewModel for UI logic
-* ✅ Handles lifecycle events (timer + state)
-
----
 
 ## Authors
 
 * Jamius Cheatham
 * Lance Kimani
 * Matthew Radin
-
----
-
-## 📌 Notes
-
-This project was developed as part of a course assignment and demonstrates key Android development concepts including state management, persistence, and UI design.
