@@ -1,5 +1,6 @@
 package com.example.workouttracker
 
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -23,20 +24,29 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.example.workouttracker.ui.theme.WorkoutTrackerTheme
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 
-/**
- * Main entry point of the application.
- * Sets up the UI theme and initializes app navigation.
- */
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -47,14 +57,21 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
 }
 
-/**
- * Root composable that manages navigation between screens.
- */
 @Composable
 fun WorkoutTrackerApp() {
     val navController = rememberNavController()
+    val context = LocalContext.current
+    val db = AppDatabase.getDatabase(context)
+
+    val workoutViewModel = remember {
+        WorkoutViewModel(
+            workoutDao = db.workoutDao(),
+            routineDao = db.routineDao()
+        )
+    }
 
     NavHost(
         navController = navController,
@@ -63,45 +80,74 @@ fun WorkoutTrackerApp() {
         composable("home") {
             HomeScreen(
                 onStartWorkoutClick = { navController.navigate("routines") },
-                onViewHistoryClick = { navController.navigate("history") }
+                onViewHistoryClick = { navController.navigate("history") },
+                onViewStatsClick = { navController.navigate("stats") }
             )
         }
 
         composable("routines") {
             RoutineListScreen(
+                workoutViewModel = workoutViewModel,
                 onRoutineClick = { routine ->
-                    navController.navigate("workout/$routine")
+                    navController.navigate("workout/${Uri.encode(routine)}")
+                },
+                onCreateRoutineClick = {
+                    navController.navigate("createRoutine")
                 },
                 onBackClick = { navController.popBackStack() }
             )
         }
 
+        composable("createRoutine") {
+            CreateRoutineScreen(
+                workoutViewModel = workoutViewModel,
+                onRoutineSaved = {
+                    navController.popBackStack()
+                },
+                onBackClick = {
+                    navController.popBackStack()
+                }
+            )
+        }
+
         composable("workout/{routine}") { backStackEntry ->
-            val routineName = backStackEntry.arguments?.getString("routine") ?: "Workout"
+            val routineName = Uri.decode(
+                backStackEntry.arguments?.getString("routine") ?: "Workout"
+            )
 
             WorkoutScreen(
                 routineName = routineName,
-                onBackClick = { navController.popBackStack() }
+                workoutViewModel = workoutViewModel,
+                onBackClick = { navController.popBackStack() },
+                onWorkoutFinished = {
+                    navController.navigate("history") {
+                        popUpTo("home")
+                    }
+                }
             )
         }
 
         composable("history") {
             HistoryScreen(
+                workoutViewModel = workoutViewModel,
+                onBackClick = { navController.popBackStack() }
+            )
+        }
+        composable("stats") {
+            StatsScreen(
+                workoutViewModel = workoutViewModel,
                 onBackClick = { navController.popBackStack() }
             )
         }
     }
 }
 
-/**
- * Home screen UI.
- * Displays the main navigation options for the app.
- */
 @Composable
 fun HomeScreen(
     onStartWorkoutClick: () -> Unit,
-    onViewHistoryClick: () -> Unit
-) {
+    onViewHistoryClick: () -> Unit,
+    onViewStatsClick: () -> Unit
+){
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -151,19 +197,32 @@ fun HomeScreen(
         ) {
             Text("View History")
         }
+        Spacer(modifier = Modifier.height(16.dp))
+
+        Button(
+            onClick = onViewStatsClick,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp),
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.primary
+            )
+        ) {
+            Text("View Stats")
+        }
     }
 }
 
-/**
- * Routine selection screen UI.
- * Displays a list of sample routines to start a workout.
- */
 @Composable
 fun RoutineListScreen(
+    workoutViewModel: WorkoutViewModel,
     onRoutineClick: (String) -> Unit,
+    onCreateRoutineClick: () -> Unit,
     onBackClick: () -> Unit
 ) {
-    val routines = listOf("Push Day", "Pull Day", "Leg Day")
+    val customRoutines by workoutViewModel.customRoutines.collectAsState(initial = emptyList())
+    val routines = listOf("Push Day", "Pull Day", "Leg Day") + customRoutines.map { it.name }
 
     Column(
         modifier = Modifier
@@ -182,6 +241,7 @@ fun RoutineListScreen(
 
         routines.forEach { routine ->
             Card(
+                elevation = CardDefaults.cardElevation(6.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 16.dp)
@@ -203,6 +263,21 @@ fun RoutineListScreen(
         Spacer(modifier = Modifier.height(8.dp))
 
         Button(
+            onClick = onCreateRoutineClick,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp),
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.primary
+            )
+        ) {
+            Text("Create Routine")
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Button(
             onClick = onBackClick,
             shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(
@@ -214,24 +289,17 @@ fun RoutineListScreen(
     }
 }
 
-/**
- * Workout screen UI.
- * Displays exercises for the selected routine with checkboxes.
- */
 @Composable
 fun WorkoutScreen(
     routineName: String,
-    onBackClick: () -> Unit
+    workoutViewModel: WorkoutViewModel,
+    onBackClick: () -> Unit,
+    onWorkoutFinished: () -> Unit
 ) {
-    val exercises = when (routineName) {
-        "Push Day" -> listOf("Bench Press", "Shoulder Press", "Tricep Pushdown")
-        "Pull Day" -> listOf("Lat Pulldown", "Barbell Row", "Bicep Curl")
-        "Leg Day" -> listOf("Squat", "Leg Press", "Hamstring Curl")
-        else -> listOf("Exercise")
-    }
+    val workoutState by workoutViewModel.uiState.collectAsState()
 
-    val checkedStates = remember(routineName) {
-        mutableStateListOf(*Array(exercises.size) { false })
+    LaunchedEffect(routineName) {
+        workoutViewModel.startWorkout(routineName)
     }
 
     Column(
@@ -253,11 +321,26 @@ fun WorkoutScreen(
             text = routineName,
             style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f),
+            modifier = Modifier.padding(bottom = 8.dp)
+        )
+
+        Text(
+            text = "Timer: ${formatElapsedTime(workoutState.elapsedTimeMillis)}",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(bottom = 8.dp)
+        )
+
+        Text(
+            text = "Started: ${formatClockTime(workoutState.startTimeMillis)}",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
             modifier = Modifier.padding(bottom = 24.dp)
         )
 
-        exercises.forEachIndexed { index, exercise ->
+        workoutState.exercises.forEachIndexed { index, exercise ->
             Card(
+                elevation = CardDefaults.cardElevation(6.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 16.dp),
@@ -273,20 +356,21 @@ fun WorkoutScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Checkbox(
-                        checked = checkedStates[index],
+                        checked = exercise.isCompleted,
                         onCheckedChange = { isChecked ->
-                            checkedStates[index] = isChecked
+                            workoutViewModel.toggleExercise(index, isChecked)
                         }
                     )
 
                     Column(modifier = Modifier.padding(start = 8.dp)) {
                         Text(
-                            text = exercise,
+                            text = exercise.name,
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )
+
                         Text(
-                            text = "3 x 10",
+                            text = exercise.setsAndReps,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                         )
@@ -294,6 +378,292 @@ fun WorkoutScreen(
                 }
             }
         }
+
+        Button(
+            onClick = {
+                workoutViewModel.finishWorkout()
+                onWorkoutFinished()
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp),
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.primary
+            )
+        ) {
+            Text("Finish Workout")
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Button(
+            onClick = onBackClick,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp),
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.surface
+            )
+        ) {
+            Text("Back")
+        }
+    }
+}
+@Composable
+fun CreateRoutineScreen(
+    workoutViewModel: WorkoutViewModel,
+    onRoutineSaved: () -> Unit,
+    onBackClick: () -> Unit
+) {
+    var routineName by remember { mutableStateOf("") }
+
+    var exerciseOne by remember { mutableStateOf("") }
+    var exerciseOneSets by remember { mutableStateOf("3") }
+    var exerciseOneReps by remember { mutableStateOf("10") }
+
+    var exerciseTwo by remember { mutableStateOf("") }
+    var exerciseTwoSets by remember { mutableStateOf("3") }
+    var exerciseTwoReps by remember { mutableStateOf("10") }
+
+    var exerciseThree by remember { mutableStateOf("") }
+    var exerciseThreeSets by remember { mutableStateOf("3") }
+    var exerciseThreeReps by remember { mutableStateOf("10") }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .verticalScroll(rememberScrollState())
+            .padding(24.dp),
+        verticalArrangement = Arrangement.Top,
+        horizontalAlignment = Alignment.Start
+    ) {
+        Text(
+            text = "Create Routine",
+            style = MaterialTheme.typography.headlineLarge,
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.padding(bottom = 24.dp)
+        )
+
+        OutlinedTextField(
+            value = routineName,
+            onValueChange = { routineName = it },
+            label = { Text("Routine Name") },
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 20.dp)
+        )
+
+        ExerciseInputCard(
+            title = "Exercise 1",
+            exerciseName = exerciseOne,
+            sets = exerciseOneSets,
+            reps = exerciseOneReps,
+            onExerciseNameChange = { exerciseOne = it },
+            onSetsChange = { exerciseOneSets = it },
+            onRepsChange = { exerciseOneReps = it }
+        )
+
+        ExerciseInputCard(
+            title = "Exercise 2",
+            exerciseName = exerciseTwo,
+            sets = exerciseTwoSets,
+            reps = exerciseTwoReps,
+            onExerciseNameChange = { exerciseTwo = it },
+            onSetsChange = { exerciseTwoSets = it },
+            onRepsChange = { exerciseTwoReps = it }
+        )
+
+        ExerciseInputCard(
+            title = "Exercise 3",
+            exerciseName = exerciseThree,
+            sets = exerciseThreeSets,
+            reps = exerciseThreeReps,
+            onExerciseNameChange = { exerciseThree = it },
+            onSetsChange = { exerciseThreeSets = it },
+            onRepsChange = { exerciseThreeReps = it }
+        )
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Button(
+            onClick = {
+                val exercises = listOf(
+                    ExerciseUiState(
+                        name = exerciseOne.trim(),
+                        setsAndReps = "${exerciseOneSets.ifBlank { "3" }} x ${exerciseOneReps.ifBlank { "10" }}"
+                    ),
+                    ExerciseUiState(
+                        name = exerciseTwo.trim(),
+                        setsAndReps = "${exerciseTwoSets.ifBlank { "3" }} x ${exerciseTwoReps.ifBlank { "10" }}"
+                    ),
+                    ExerciseUiState(
+                        name = exerciseThree.trim(),
+                        setsAndReps = "${exerciseThreeSets.ifBlank { "3" }} x ${exerciseThreeReps.ifBlank { "10" }}"
+                    )
+                )
+
+                workoutViewModel.addCustomRoutine(
+                    routineName = routineName,
+                    exercises = exercises
+                )
+
+                onRoutineSaved()
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp),
+            shape = RoundedCornerShape(14.dp)
+        ) {
+            Text("Save Routine")
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Button(
+            onClick = onBackClick,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp),
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.surface
+            )
+        ) {
+            Text("Back")
+        }
+    }
+}
+
+@Composable
+fun ExerciseInputCard(
+    title: String,
+    exerciseName: String,
+    sets: String,
+    reps: String,
+    onExerciseNameChange: (String) -> Unit,
+    onSetsChange: (String) -> Unit,
+    onRepsChange: (String) -> Unit
+) {
+    Card(
+        elevation = CardDefaults.cardElevation(6.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 16.dp),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface
+        )
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(bottom = 12.dp)
+            )
+
+            OutlinedTextField(
+                value = exerciseName,
+                onValueChange = onExerciseNameChange,
+                label = { Text("Exercise Name") },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp)
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                OutlinedTextField(
+                    value = sets,
+                    onValueChange = onSetsChange,
+                    label = { Text("Sets") },
+                    modifier = Modifier.weight(1f)
+                )
+
+                OutlinedTextField(
+                    value = reps,
+                    onValueChange = onRepsChange,
+                    label = { Text("Reps") },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+@Composable
+fun HistoryScreen(
+    workoutViewModel: WorkoutViewModel,
+    onBackClick: () -> Unit
+) {
+    val history by workoutViewModel.workoutHistory.collectAsState(initial = emptyList())
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .verticalScroll(rememberScrollState())
+            .padding(24.dp),
+        verticalArrangement = Arrangement.Top,
+        horizontalAlignment = Alignment.Start
+    ) {
+        Text(
+            text = "Workout History",
+            style = MaterialTheme.typography.headlineLarge,
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.padding(bottom = 16.dp)
+        )
+
+        if (history.isEmpty()) {
+            Text(
+                text = "No workouts yet.",
+                color = MaterialTheme.colorScheme.onBackground
+            )
+        } else {
+            history.forEach { workout ->
+                Card(
+                    elevation = CardDefaults.cardElevation(6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 16.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surface
+                    )
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text(
+                            text = workout.routineName,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        Text(
+                            text = "Duration: ${formatElapsedTime(workout.duration)}",
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
+                        )
+
+                        Text(
+                            text = "Completed: ${workout.completedExercises}/${workout.totalExercises}",
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
+                        )
+
+                        Text(
+                            text = "Started: ${formatClockTime(workout.startTime)}",
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
 
         Button(
             onClick = onBackClick,
@@ -307,52 +677,91 @@ fun WorkoutScreen(
     }
 }
 
-/**
- * History screen UI.
- * Placeholder screen for displaying saved workouts.
- */
 @Composable
-fun HistoryScreen(onBackClick: () -> Unit) {
+fun StatsScreen(
+    workoutViewModel: WorkoutViewModel,
+    onBackClick: () -> Unit
+) {
+    val history by workoutViewModel.workoutHistory.collectAsState(initial = emptyList())
+
+    val totalWorkouts = history.size
+    val totalDuration = history.sumOf { it.duration }
+    val avgDuration = if (history.isNotEmpty()) totalDuration / history.size else 0L
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .padding(24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.Start
+        verticalArrangement = Arrangement.Top
     ) {
         Text(
-            text = "Workout History",
-            style = MaterialTheme.typography.headlineLarge,
-            color = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier.padding(bottom = 16.dp)
+            text = "Stats",
+            style = MaterialTheme.typography.headlineLarge
         )
 
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 24.dp),
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surface
-            )
-        ) {
-            Text(
-                text = "Saved workouts will appear here.",
-                modifier = Modifier.padding(16.dp),
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-        }
+        Spacer(modifier = Modifier.height(24.dp))
 
-        Button(
-            onClick = onBackClick,
-            shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.primary
-            )
-        ) {
+        StatCard("Total Workouts", totalWorkouts.toString())
+        StatCard("Total Time", formatElapsedTime(totalDuration))
+        StatCard("Avg Workout", formatElapsedTime(avgDuration))
+
+        Spacer(modifier = Modifier.height(24.dp))
+
+        Button(onClick = onBackClick) {
             Text("Back")
         }
     }
+}
+@Composable
+fun StatCard(
+    title: String,
+    value: String
+) {
+    Card(
+        elevation = CardDefaults.cardElevation(6.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 16.dp),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface
+        )
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+            )
+
+            Text(
+                text = value,
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+    }
+}
+
+fun formatElapsedTime(milliseconds: Long): String {
+    val totalSeconds = milliseconds / 1000
+    val hours = totalSeconds / 3600
+    val minutes = (totalSeconds % 3600) / 60
+    val seconds = totalSeconds % 60
+
+    return if (hours > 0) {
+        "%d:%02d:%02d".format(hours, minutes, seconds)
+    } else {
+        "%02d:%02d".format(minutes, seconds)
+    }
+}
+
+fun formatClockTime(milliseconds: Long?): String {
+    if (milliseconds == null || milliseconds == 0L) {
+        return "--"
+    }
+
+    val formatter = SimpleDateFormat("h:mm a", Locale.getDefault())
+    return formatter.format(Date(milliseconds))
 }
